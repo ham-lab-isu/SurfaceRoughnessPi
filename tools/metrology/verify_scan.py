@@ -391,7 +391,7 @@ def verify_samples(
     short_cutoff_mm: float = 1.0,
     long_cutoff_mm: float = 25.0,
 ) -> dict:
-    """Execute complete automated registration, cropping, and dual ASTM roughness verification."""
+    """Execute complete automated registration, cropping, and dual roughness verification."""
     cap_file = Path(captured_path)
     ref_file = Path(reference_path)
 
@@ -500,7 +500,7 @@ def verify_samples(
     print("=" * 70)
     print(f"{'Metric':<25} | {'Captured Scan':<16} | {'Reference Cropped':<16} | {'Delta':<10}")
     print("-" * 70)
-    print(f"{'S_vr (ASTM Roughness)':<25} | {res_cap.svr_um:13.2f} um | {res_ref.svr_um:13.2f} um | {delta_svr:+7.2f} um")
+    print(f"{'S_vr (Roughness)':<25} | {res_cap.svr_um:13.2f} um | {res_ref.svr_um:13.2f} um | {delta_svr:+7.2f} um")
     print(f"{'Sa (Arithmetical Mean)':<25} | {res_cap.sa_um:13.2f} um | {res_ref.sa_um:13.2f} um | {res_cap.sa_um - res_ref.sa_um:+7.2f} um")
     print(f"{'Sq (Root Mean Square)':<25} | {res_cap.sq_um:13.2f} um | {res_ref.sq_um:13.2f} um | {res_cap.sq_um - res_ref.sq_um:+7.2f} um")
     print(f"{'Dynamic Noise Floor':<25} | {res_cap.noise_floor_um:13.2f} um | {res_ref.noise_floor_um:13.2f} um | {res_cap.noise_floor_um - res_ref.noise_floor_um:+7.2f} um")

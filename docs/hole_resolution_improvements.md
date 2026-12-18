@@ -22,12 +22,21 @@ In stereo structured-light 3D scanning of sand-cast surfaces (e.g., SCRATA compa
   - The two scans are registered using rigid 3D ICP (already implemented in `tools/metrology/verify_scan.py`) and fused via voxel nearest-neighbor blending.
 - **Expected Gain**: Recovers $>80\%$ of all remaining cavity holes with 100% genuine measured surface points.
 
-### Improvement 2: Projector-Camera Monocular Triangulation Fallback
+### Improvement 2: Projector-Camera Monocular Triangulation Fallback (Hybrid Stereo-Monocular Fusion)
 - **Priority**: High
 - **Mechanism**:
-  - Currently, `reconstruct_phase_stereo.py` strictly requires **Left Camera + Right Camera** stereo matching. If the Right Camera is occluded in a pit, the point is discarded—even if the Left Camera and Projector have clear line of sight.
-  - By calibrating the DLP projector as a calibrated optical device (`K_proj`, `R_proj`, `T_proj`), points occluded in one camera can fall back to **Left-to-Projector** or **Right-to-Projector** triangulation.
-- **Expected Gain**: Points only require 2 optical rays instead of 3, significantly shrinking blind spots.
+  - Currently, `reconstruct_local_gray.py` strictly requires **Left Camera + Right Camera** stereo matching. If the Right Camera is occluded in a steep-walled pit, the point is discarded—even if the Left Camera and Projector have clear lines of sight.
+  - By calibrating the DLP projector as an "inverse camera" (`K_proj`, `dist_proj`, `R_proj`, `T_proj`), points occluded in one camera fall back to **Left-to-Projector** or **Right-to-Projector** triangulation.
+- **Projector Calibration Sequence (ChArUco + Gray Code Decoding)**:
+  1. *Flat-light snap*: The camera captures the 10×7 ChArUco board under flat illumination and detects 2D corner pixels $(u_c, v_c)$ mapped to known 3D board coordinates $(X, Y, Z)$.
+  2. *Gray-code burst*: Without moving the board, the DLP4500 projects its Gray-code sequence; the camera captures and decodes the pattern.
+  3. *Coordinate association*: For each detected ChArUco corner $(u_c, v_c)$, look up the decoded Gray code to identify the exact 2D projector pixel $(u_p, v_p)$ that illuminated it.
+  4. *Parameter solve*: Collect 15–20 board angles, call `cv2.calibrateCamera` on $(X, Y, Z) \leftrightarrow (u_p, v_p)$ to solve projector intrinsics ($K_{\text{proj}}, D_{\text{proj}}$), and call `cv2.stereoCalibrate` to solve camera-to-projector extrinsics ($R_{\text{lp}}, T_{\text{lp}}$).
+  5. *Storage in `calibration.npz`*: Stores primary camera stereo pair (`mtxL, distL, mtxR, distR, R_lr, T_lr`) alongside fallback projector pairs (`mtxP, distP, R_lp, T_lp`, `R_rp, T_rp`).
+- **Runtime Hybrid Triangulation Logic**:
+  - *Tier 1 (Primary Metrology - 93%+ of surface)*: Where 3 rays are unoccluded (L + R + Proj), triangulate strictly Camera-to-Camera for sub-micron precision and complete immunity to projector thermal expansion/drift.
+  - *Tier 2 (Crevice Fallback - remaining ~6.5%)*: Where Camera R is occluded by a pit wall, intersect the Camera L optical ray with the decoded projector light plane to recover the surface point rather than dropping it as `NaN`.
+- **Expected Gain**: Points only require 2 optical rays instead of 3, recovering cavity blind spots while preserving dual-camera metrology accuracy on the open surface.
 
 ### Improvement 3: Dual-Exposure / Multi-Exposure HDR Capture
 - **Priority**: Medium
@@ -47,7 +56,7 @@ In stereo structured-light 3D scanning of sand-cast surfaces (e.g., SCRATA compa
 
 ## 3. Metrological Impact on ASTM WK92969 Roughness
 Even with 6.5% line-of-sight shadowing in deep cavities, the current scanner achieves:
-- **$S_{vr}$ (ASTM Roughness)**: $119.45\ \mu\text{m}$ vs $122.61\ \mu\text{m}$ (**97.4% agreement**)
+- **$S_{vr}$ (Variogram Roughness)**: $119.45\ \mu\text{m}$ vs $122.61\ \mu\text{m}$ (**97.4% agreement**)
 - **$S_a$ (Arithmetical Mean)**: $126.03\ \mu\text{m}$ vs $125.10\ \mu\text{m}$ (**99.3% agreement**)
 - **$S_q$ (RMS Roughness)**: $160.74\ \mu\text{m}$ vs $161.12\ \mu\text{m}$ (**99.8% agreement**)
 - **Global Surface Deviation**: $-7.8\ \mu\text{m}$ mean error.

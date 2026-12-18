@@ -14,8 +14,17 @@ Total: 22 patterns (half the size of the 40-pattern pure Gray-code set, with con
 import argparse
 from pathlib import Path
 import json
-import cv2
 import numpy as np
+
+try:
+    import cv2
+except ImportError:
+    cv2 = None
+
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
 
 
 def parse_args():
@@ -39,12 +48,24 @@ def binary_to_gray(n: int) -> int:
     return n ^ (n >> 1)
 
 
-def as_bgr_u8(image: np.ndarray) -> np.ndarray:
-    if image.dtype != np.uint8:
-        image = np.clip(image, 0, 255).astype(np.uint8)
-    if image.ndim == 2:
-        return cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
-    return image
+def save_pattern_bmp(filepath: Path, pattern: np.ndarray, target_w: int, target_h: int):
+    h, w = pattern.shape[:2]
+    if (w, h) != (target_w, target_h):
+        if cv2 is not None:
+            pattern = cv2.resize(pattern, (target_w, target_h), interpolation=cv2.INTER_NEAREST)
+        elif Image is not None:
+            img = Image.fromarray(pattern.astype(np.uint8))
+            img = img.resize((target_w, target_h), resample=Image.Resampling.NEAREST if hasattr(Image, "Resampling") else Image.NEAREST)
+            pattern = np.array(img)
+    if cv2 is not None:
+        u8 = np.clip(pattern, 0, 255).astype(np.uint8, copy=False) if pattern.dtype != np.uint8 else pattern
+        bgr = cv2.cvtColor(u8, cv2.COLOR_GRAY2BGR) if u8.ndim == 2 else u8
+        cv2.imwrite(str(filepath), bgr)
+    elif Image is not None:
+        img = Image.fromarray(pattern.astype(np.uint8))
+        img.convert("RGB").save(str(filepath), format="BMP")
+    else:
+        raise RuntimeError("Neither cv2 nor PIL is available to write BMP images.")
 
 
 def main():
@@ -91,11 +112,8 @@ def main():
         profile = 127.5 + 118.0 * np.cos(2.0 * np.pi * x_coords / P + delta)
         pattern = np.tile(profile.astype(np.uint8), (h, 1))
 
-        if (w, h) != (args.width, args.height):
-            pattern = cv2.resize(pattern, (args.width, args.height), interpolation=cv2.INTER_NEAREST)
-
         filename = f"{slot:02d}_phase_{k}_of_{N}.bmp"
-        cv2.imwrite(str(out_dir / filename), as_bgr_u8(pattern))
+        save_pattern_bmp(out_dir / filename, pattern, args.width, args.height)
         manifest["slots"].append({
             "index": slot,
             "type": "phase",
@@ -114,10 +132,8 @@ def main():
         pattern_inv = 255 - pattern_pos
 
         for is_inv, pat, label in [(False, pattern_pos, "pos"), (True, pattern_inv, "inv")]:
-            if (w, h) != (args.width, args.height):
-                pat = cv2.resize(pat, (args.width, args.height), interpolation=cv2.INTER_NEAREST)
             filename = f"{slot:02d}_gray_bit_{bit}_{label}.bmp"
-            cv2.imwrite(str(out_dir / filename), as_bgr_u8(pat))
+            save_pattern_bmp(out_dir / filename, pat, args.width, args.height)
             manifest["slots"].append({
                 "index": slot,
                 "type": "gray",
@@ -132,12 +148,12 @@ def main():
     black = np.zeros((args.height, args.width), dtype=np.uint8)
 
     white_name = f"{slot:02d}_white.bmp"
-    cv2.imwrite(str(out_dir / white_name), as_bgr_u8(white))
+    save_pattern_bmp(out_dir / white_name, white, args.width, args.height)
     manifest["slots"].append({"index": slot, "type": "white", "filename": white_name})
     slot += 1
 
     black_name = f"{slot:02d}_black.bmp"
-    cv2.imwrite(str(out_dir / black_name), as_bgr_u8(black))
+    save_pattern_bmp(out_dir / black_name, black, args.width, args.height)
     manifest["slots"].append({"index": slot, "type": "black", "filename": black_name})
     slot += 1
 
